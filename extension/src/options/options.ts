@@ -560,10 +560,20 @@ async function includeAll(): Promise<void> {
     const excluded = async () => (await send<Status>({ type: 'status:get' })).guardAll?.excludeSites ?? [];
     const hosts = await excluded();
     if (!hosts.length) return;
-    const done = await unlocking(async () => { for (const host of hosts) await send({ type: 'exclude:remove', host }); return true; });
-    // The status holds a write only once storage reports it, a moment later: drawn before that, the last host would still be listed.
-    for (let i = 0; done && i < 20 && (await excluded()).some((h) => hosts.includes(h)); i++) await new Promise((r) => setTimeout(r, 50));
-    if (done) $('exclude-result').textContent = hosts.length === 1 ? '1 site is guarded again.' : `${hosts.length} sites are guarded again.`;
+    const result = $('exclude-result');
+    result.textContent = '';
+    if (!(await unlocking(async () => { for (const host of hosts) await send({ type: 'exclude:remove', host }); return true; }))) return;
+    // A removal is in force only once the background applied it, after its write: until the status says so, it is not
+    // called done, and the last host would still be listed. Holding the open tabs can take a few seconds.
+    result.textContent = 'Guarding them again…';
+    const waiting = async () => (await excluded()).some((h) => hosts.includes(h));
+    let left = await waiting();
+    for (let i = 0; left && i < 100; i++) { await new Promise((r) => setTimeout(r, 100)); left = await waiting(); }
+    if (left) result.textContent = 'Saved, but not in force for every site yet. A site still listed here is not guarded.';
+    else result.textContent = hosts.length === 1 ? '1 site is guarded again.' : `${hosts.length} sites are guarded again.`;
+  } catch (err) {
+    console.warn('[onlyread] guard them all again failed:', err);
+    $('exclude-result').textContent = 'That failed partway. A site still listed here is not guarded: try again.';
   } finally { includingAll = false; await refresh(true); }
 }
 $('exclude-clear').addEventListener('click', () => void includeAll());

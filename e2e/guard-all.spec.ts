@@ -136,6 +136,42 @@ test('every excluded host is guarded again with one press, and the list is redra
   await h.setPolicy({ guardAll: false, excludeSites: [] });
 });
 
+test('guarding every excluded host again says so when it fails partway, and is not called done before it is in force', async () => {
+  await h.setPolicy({ guardAll: true, excludeSites: ['one.example', 'two.example'] });
+  const options = await h.ctx.newPage();
+  await options.goto(`${optionsUrl()}#guarded-sites`);
+  const list = options.locator('#exclude-list');
+  const button = options.getByRole('button', { name: 'Guard them all again' });
+  const result = options.locator('#exclude-result');
+  await expect(list.getByRole('button', { name: 'Guard again' })).toHaveCount(2);
+  // The page's own messages, with one fault at a time: the second removal fails, then the status lags behind the write.
+  await options.evaluate(() => {
+    const page = globalThis as unknown as { fault: string };
+    const real = chrome.runtime.sendMessage.bind(chrome.runtime) as (m: unknown) => Promise<unknown>;
+    let removals = 0;
+    page.fault = 'second-removal';
+    chrome.runtime.sendMessage = (async (m: { type: string }) => {
+      if (m.type === 'exclude:remove' && page.fault === 'second-removal' && ++removals === 2) throw new Error('storage failed');
+      const answer = (await real(m)) as { guardAll?: { excludeSites: string[] } };
+      if (m.type === 'status:get' && page.fault === 'late-status' && answer.guardAll) answer.guardAll.excludeSites = ['two.example'];
+      return answer;
+    }) as typeof chrome.runtime.sendMessage;
+  });
+  await button.click();
+  await expect(result).toHaveText('That failed partway. A site still listed here is not guarded: try again.');
+  await expect(list.getByRole('button', { name: 'Guard again' })).toHaveCount(1);
+  await expect(button).toBeEnabled();
+  await options.evaluate(() => { (globalThis as unknown as { fault: string }).fault = 'late-status'; });
+  await button.click();
+  await expect(result).toHaveText('Guarding them again…');
+  await options.waitForTimeout(1500);
+  await expect(result).toHaveText('Guarding them again…');
+  await options.evaluate(() => { (globalThis as unknown as { fault: string }).fault = ''; });
+  await expect(result).toHaveText('1 site is guarded again.');
+  await expect(list).toHaveText('No site is excluded: every site is guarded.');
+  await options.close();
+  await h.setPolicy({ guardAll: false, excludeSites: [] });
+});
 test('the Pro account can guard every site: a host this browser allows is no exception, and an allowance from the account waits while an agent works', async () => {
   await h.signInToMock(); // the mock service is on localhost, which is therefore exempt: the guarded page is 127.0.0.1
   await h.setPolicy({ guardAll: false, excludeSites: [] });
