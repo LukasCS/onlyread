@@ -473,6 +473,7 @@ $('activity-size').addEventListener('change', (ev) => {
 // ---- The page, refreshed every few seconds
 
 let lastSignature = '';
+let includingAll = false; // "Guard them all again" is at work: a refresh now would draw the list half done, and it ends with its own
 async function refresh(force = false): Promise<void> {
   // The activity page this refresh asks for: its answer is drawn only if the person has not moved since (a refresh
   // every 3 s overlaps a click on Next, and its older answer put the page back).
@@ -491,7 +492,7 @@ async function refresh(force = false): Promise<void> {
   if (current) renderActivity(activity);
   // Re-render the rest only when the data changed, so an open menu is not rebuilt underneath the reader.
   const signature = JSON.stringify([status.judgeMissing, status.enabled, status.mode, status.attachWhen, status.attachmentActive, status.agentSession, status.judge, status.judgeProblem, status.judgeConsent, status.byokLabel, status.cloud, status.lock, status.storageProblem, status.startupProblem, status.verdictsProblem, status.policyProblem, status.managed, status.managedPending, status.accountRefused, status.agentSetup, status.guardAll, status.allowReadTracking, sites.map((s) => [s.id, s.enabled, s.name, s.iconUrl, s.local, s.account, s.scopes, s.waiting])]);
-  if (!force && signature === lastSignature) return;
+  if (includingAll || (!force && signature === lastSignature)) return;
   lastSignature = signature;
   pro = proMode(status);
   browsers = status.managed?.browsers ?? 1;
@@ -530,6 +531,7 @@ function renderGuardAll(st: Status): void {
   $('exclude-section').hidden = !g.local;
   const list = $('exclude-list');
   list.replaceChildren(...(g.excludeSites.length ? g.excludeSites.map(excludeRow) : [Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No site is excluded: every site is guarded.' })]));
+  $<HTMLButtonElement>('exclude-clear').disabled = !g.excludeSites.length; // disabled, not hidden: it keeps the focus after a press
 }
 function excludeRow(host: string): HTMLElement {
   const row = document.createElement('div');
@@ -550,6 +552,21 @@ async function excludeSite(): Promise<void> {
   $('exclude-result').textContent = r?.error ?? '';
   if (!r?.error) input.value = '';
 }
+/** Guards every excluded host again: the rows' own message, one host at a time, and one refresh after the last. */
+async function includeAll(): Promise<void> {
+  if (includingAll) return;
+  includingAll = true;
+  try {
+    const excluded = async () => (await send<Status>({ type: 'status:get' })).guardAll?.excludeSites ?? [];
+    const hosts = await excluded();
+    if (!hosts.length) return;
+    const done = await unlocking(async () => { for (const host of hosts) await send({ type: 'exclude:remove', host }); return true; });
+    // The status holds a write only once storage reports it, a moment later: drawn before that, the last host would still be listed.
+    for (let i = 0; done && i < 20 && (await excluded()).some((h) => hosts.includes(h)); i++) await new Promise((r) => setTimeout(r, 50));
+    if (done) $('exclude-result').textContent = hosts.length === 1 ? '1 site is guarded again.' : `${hosts.length} sites are guarded again.`;
+  } finally { includingAll = false; await refresh(true); }
+}
+$('exclude-clear').addEventListener('click', () => void includeAll());
 $('exclude-add').addEventListener('click', () => void excludeSite());
 // Enter in the box does what the button there does, like the add box further down.
 $('exclude-host').addEventListener('keydown', (e) => { if (e.key === 'Enter') void excludeSite(); });
