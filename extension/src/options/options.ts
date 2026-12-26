@@ -569,11 +569,11 @@ async function includeAll(): Promise<void> {
     const waiting = async () => (await excluded()).some((h) => hosts.includes(h));
     let left = await waiting();
     for (let i = 0; left && i < 100; i++) { await new Promise((r) => setTimeout(r, 100)); left = await waiting(); }
-    if (left) result.textContent = 'Saved, but not in force for every site yet. A site still listed here is not guarded.';
+    if (left) result.textContent = 'Saved, but not in force for every site yet. A site still listed here is still excluded.';
     else result.textContent = hosts.length === 1 ? '1 site is guarded again.' : `${hosts.length} sites are guarded again.`;
   } catch (err) {
     console.warn('[onlyread] guard them all again failed:', err);
-    $('exclude-result').textContent = 'That failed partway. A site still listed here is not guarded: try again.';
+    $('exclude-result').textContent = 'That failed partway. A site still listed here is still excluded: try again.';
   } finally { includingAll = false; await refresh(true); }
 }
 $('exclude-clear').addEventListener('click', () => void includeAll());

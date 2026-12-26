@@ -126,7 +126,8 @@ test('every excluded host is guarded again with one press, and the list is redra
   });
   // Raising protection is open while an agent works (Playwright's session counts as one).
   await button.click();
-  await expect(options.locator('#exclude-result')).toHaveText('2 sites are guarded again.');
+  // The button waits up to about 10 seconds for the background, so a slow machine needs more than the default 5.
+  await expect(options.locator('#exclude-result')).toHaveText('2 sites are guarded again.', { timeout: 15_000 });
   await expect(list).toHaveText('No site is excluded: every site is guarded.');
   await expect(button).toBeVisible();
   await expect(button).toBeDisabled();
@@ -158,7 +159,7 @@ test('guarding every excluded host again says so when it fails partway, and is n
     }) as typeof chrome.runtime.sendMessage;
   });
   await button.click();
-  await expect(result).toHaveText('That failed partway. A site still listed here is not guarded: try again.');
+  await expect(result).toHaveText('That failed partway. A site still listed here is still excluded: try again.');
   await expect(list.getByRole('button', { name: 'Guard again' })).toHaveCount(1);
   await expect(button).toBeEnabled();
   await options.evaluate(() => { (globalThis as unknown as { fault: string }).fault = 'late-status'; });
@@ -167,7 +168,7 @@ test('guarding every excluded host again says so when it fails partway, and is n
   await options.waitForTimeout(1500);
   await expect(result).toHaveText('Guarding them again…');
   await options.evaluate(() => { (globalThis as unknown as { fault: string }).fault = ''; });
-  await expect(result).toHaveText('1 site is guarded again.');
+  await expect(result).toHaveText('1 site is guarded again.', { timeout: 15_000 });
   await expect(list).toHaveText('No site is excluded: every site is guarded.');
   await options.close();
   await h.setPolicy({ guardAll: false, excludeSites: [] });
